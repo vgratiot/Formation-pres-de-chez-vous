@@ -95,7 +95,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
 
   return (
     <aside
-      className="bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:h-full"
+      className="bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:h-full lg:min-h-0"
       aria-label="Filtres de recherche multicritères"
     >
       {/* Header du panneau filtres */}

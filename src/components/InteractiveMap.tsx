@@ -433,7 +433,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   }, [selectedId, selectedSelectionIds]);
 
   return (
-    <div className="relative w-full h-full min-h-[540px] lg:min-h-0 bg-slate-100">
+    <div className="relative lg:absolute lg:inset-0 w-full h-[540px] lg:h-auto bg-slate-100 overflow-hidden">
       <div
         ref={containerRef}
         className="absolute inset-0 z-0"

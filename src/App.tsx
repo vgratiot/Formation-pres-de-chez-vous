@@ -443,7 +443,11 @@ export default function App() {
     (filters.radiusKm !== null && homeCoords !== null);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      className={`min-h-screen flex flex-col bg-slate-50 text-slate-900 ${
+        activeTab === 'map' ? 'lg:h-dvh lg:overflow-hidden' : ''
+      }`}
+    >
       {/* Top Bar Contract : 3 zones strictes (Marque | 3-4 liens | 1 action principale) */}
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-2.5 min-h-16 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 xl:gap-x-6 gap-y-2 shrink-0 no-print">
         {/* Zone 1 : Wordmark unique sur une ligne */}
@@ -703,10 +707,10 @@ export default function App() {
           </div>
 
           {/* Zone de travail principale : Filtres + Liste + Carte */}
-          <div className="flex-1 flex flex-col lg:flex-row min-h-0 lg:h-[calc(100vh-11.5rem)]">
+          <div className="flex-1 flex flex-col lg:flex-row min-h-0">
             {/* Panneau Filtres (visible uniquement lorsque le bouton "Filtres" est sélectionné) */}
             {isNewSearchActive && filtersOpen && (
-              <div className="lg:w-80 shrink-0 lg:h-full">
+              <div className="lg:w-80 shrink-0 lg:h-full lg:min-h-0">
                 <FilterSidebar
                   filters={filters}
                   onApply={(nextFilters) => {
@@ -731,7 +735,7 @@ export default function App() {
               <div
                 className={`${
                   layoutMode === 'list' ? 'flex-1' : 'lg:w-[390px] shrink-0'
-                } bg-slate-50 border-r border-slate-200 overflow-y-auto`}
+                } min-h-0 bg-slate-50 border-r border-slate-200 overflow-y-auto`}
               >
                 <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between text-xs text-slate-600 sticky top-0 z-10">
                   <span>
@@ -936,7 +940,7 @@ export default function App() {
 
             {/* Carte interactive centrale */}
             {layoutMode !== 'list' && (
-              <div className="flex-1 h-[540px] min-h-[540px] lg:h-full lg:min-h-0 relative">
+              <div className="flex-1 min-h-[540px] lg:min-h-0 relative">
                 <InteractiveMap
                   establishments={filteredEstablishments}
                   selectedId={selectedEst?.id ?? null}

@@ -1,0 +1,6 @@
+{
+  "name": "Mon orientation, près de chez moi",
+  "description": "Carte interactive et moteur de recherche d'orientation scolaire et professionnelle pour les élèves de 3e dans les départements 02, 51, 60, 77 et 80.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

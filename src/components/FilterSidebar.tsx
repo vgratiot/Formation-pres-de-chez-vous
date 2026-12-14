@@ -18,7 +18,6 @@ import {
 import {
   DepartmentCode,
   DiplomaLevel,
-  EstablishmentFilterGroup,
   EstablishmentStatus,
   InternatStatus,
   ProfessionalSector,
@@ -79,7 +78,6 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
 
   const activeFiltersCount = [
     draftFilters.department !== 'all',
-    draftFilters.filterGroup !== 'all',
     draftFilters.status !== 'all',
     draftFilters.internat !== 'all',
     draftFilters.diploma !== 'all',
@@ -221,7 +219,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
               className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600"
             >
               <option value="all">Tous diplômes</option>
-              {ALL_DIPLOMAS.map((d) => (
+              {ALL_DIPLOMAS.filter((d) => d !== 'BPJEPS').map((d) => (
                 <option key={d} value={d}>
                   {d}
                 </option>
@@ -251,53 +249,26 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
           </div>
         </div>
 
-        {/* Type d'établissement & Statut */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
-            <label
-              htmlFor="filter-type"
-              className="block text-xs font-semibold text-slate-700 mb-1.5"
-            >
-              Établissement
-            </label>
-            <select
-              id="filter-type"
-              value={draftFilters.filterGroup}
-              onChange={(e) =>
-                update(
-                  'filterGroup',
-                  e.target.value as EstablishmentFilterGroup | 'all'
-                )
-              }
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600"
-            >
-              <option value="all">Lycées & CFA</option>
-              <option value="Lycée">Lycée</option>
-              <option value="CFA">CFA</option>
-              <option value="Mixte">Mixte (Polyvalent / Agricole / MFR)</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-status"
-              className="block text-xs font-semibold text-slate-700 mb-1.5"
-            >
-              Statut
-            </label>
-            <select
-              id="filter-status"
-              value={draftFilters.status}
-              onChange={(e) =>
-                update('status', e.target.value as EstablishmentStatus | 'all')
-              }
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600"
-            >
-              <option value="all">Public & Privé</option>
-              <option value="Public">Public</option>
-              <option value="Privé">Privé</option>
-            </select>
-          </div>
+        {/* Statut */}
+        <div>
+          <label
+            htmlFor="filter-status"
+            className="block text-xs font-semibold text-slate-700 mb-1.5"
+          >
+            Statut
+          </label>
+          <select
+            id="filter-status"
+            value={draftFilters.status}
+            onChange={(e) =>
+              update('status', e.target.value as EstablishmentStatus | 'all')
+            }
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600"
+          >
+            <option value="all">Public & Privé</option>
+            <option value="Public">Public</option>
+            <option value="Privé">Privé</option>
+          </select>
         </div>
 
         {/* Internat */}

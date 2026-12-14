@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import type { GeoJsonObject } from 'geojson';
 import departmentsGeoJson from '../data/departmentsGeoJson.json';
@@ -32,6 +32,103 @@ const DEPARTMENT_LABEL_COORDS: Record<DepartmentCode, [number, number]> = {
   '51': [48.95, 4.18],
   '77': [48.62, 2.95],
 };
+
+function computeAcademieAmiensOuterRing(): L.LatLngTuple[] {
+  const amiensFeatures = (
+    departmentsGeoJson as {
+      features: Array<{
+        properties?: { code?: string };
+        geometry: {
+          type: string;
+          coordinates: number[][][] | number[][][][];
+        };
+      }>;
+    }
+  ).features.filter((f) => ['02', '60', '80'].includes(f.properties?.code ?? ''));
+
+  const edgeKey = (a: number[], b: number[]) =>
+    `${a[0]},${a[1]}->${b[0]},${b[1]}`;
+  const revKey = (a: number[], b: number[]) =>
+    `${b[0]},${b[1]}->${a[0]},${a[1]}`;
+
+  const edgeMap = new Map<string, [number[], number[]]>();
+  const collectRing = (ring: number[][]) => {
+    for (let i = 0; i < ring.length - 1; i++) {
+      const a = ring[i];
+      const b = ring[i + 1];
+      const rk = revKey(a, b);
+      if (edgeMap.has(rk)) {
+        edgeMap.delete(rk);
+      } else {
+        edgeMap.set(edgeKey(a, b), [a, b]);
+      }
+    }
+  };
+
+  for (const feature of amiensFeatures) {
+    if (feature.geometry.type === 'Polygon') {
+      (feature.geometry.coordinates as number[][][]).forEach(collectRing);
+    } else if (feature.geometry.type === 'MultiPolygon') {
+      (feature.geometry.coordinates as number[][][][]).forEach((poly) =>
+        poly.forEach(collectRing)
+      );
+    }
+  }
+
+  const byStart = new Map<string, Array<[number[], number[], string]>>();
+  for (const [k, [a, b]] of edgeMap.entries()) {
+    const sk = `${a[0]},${a[1]}`;
+    const list = byStart.get(sk);
+    if (list) {
+      list.push([a, b, k]);
+    } else {
+      byStart.set(sk, [[a, b, k]]);
+    }
+  }
+
+  const used = new Set<string>();
+  let mainLoop: number[][] = [];
+
+  for (const [k, [a, b]] of edgeMap.entries()) {
+    if (used.has(k)) continue;
+    const ring: number[][] = [a];
+    let curr = b;
+    used.add(k);
+
+    while (true) {
+      ring.push(curr);
+      if (curr[0] === a[0] && curr[1] === a[1]) break;
+      const sk = `${curr[0]},${curr[1]}`;
+      const nexts = (byStart.get(sk) || []).filter((e) => !used.has(e[2]));
+      if (nexts.length === 0) break;
+      used.add(nexts[0][2]);
+      curr = nexts[0][1];
+    }
+
+    if (ring.length > mainLoop.length) {
+      mainLoop = ring;
+    }
+  }
+
+  return mainLoop.map(([lng, lat]) => [lat, lng] as L.LatLngTuple);
+}
+
+const ACADEMIE_AMIENS_OUTER_RING = computeAcademieAmiensOuterRing();
+
+function isSectionEnseignementProfessionnel(est: Establishment): boolean {
+  const normalizedName = est.name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const normalizedSubType = est.subType
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return (
+    normalizedSubType === 'section professionnelle / lycee' ||
+    /section d['’]enseignement professionnel/.test(normalizedName)
+  );
+}
 
 function createMarkerIcon(est: Establishment, isSelected: boolean, isInList: boolean): L.DivIcon {
   const color = CATEGORY_COLORS[est.category].hex;
@@ -130,6 +227,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const deptLayerRef = useRef<L.GeoJSON | null>(null);
+  const academieBorderRef = useRef<L.Polyline | null>(null);
   const deptLabelsLayerRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const homeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -142,6 +240,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   selectedIdsRef.current = selectedSelectionIds;
   const onSelectRef = useRef(onSelectEstablishment);
   onSelectRef.current = onSelectEstablishment;
+
+  const mapEstablishments = useMemo(
+    () =>
+      establishments.filter(
+        (est) => !isSectionEnseignementProfessionnel(est)
+      ),
+    [establishments]
+  );
 
   // Initialize Leaflet map + 5 department polygons once
   useEffect(() => {
@@ -173,6 +279,16 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       },
       interactive: false,
     }).addTo(map);
+
+    const academieBorder =
+      ACADEMIE_AMIENS_OUTER_RING.length > 0
+        ? L.polyline(ACADEMIE_AMIENS_OUTER_RING, {
+            color: '#DC2626',
+            weight: 3,
+            opacity: 0.9,
+            interactive: false,
+          }).addTo(map)
+        : null;
 
     const deptLabelsLayer = L.layerGroup().addTo(map);
     DEPARTMENTS.forEach((dept) => {
@@ -209,6 +325,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     resizeObserver.observe(el);
 
     deptLayerRef.current = deptLayer;
+    academieBorderRef.current = academieBorder;
     deptLabelsLayerRef.current = deptLabelsLayer;
     markersLayerRef.current = L.layerGroup().addTo(map);
     homeLayerRef.current = L.layerGroup().addTo(map);
@@ -219,6 +336,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       map.remove();
       mapRef.current = null;
       deptLayerRef.current = null;
+      academieBorderRef.current = null;
       deptLabelsLayerRef.current = null;
       markerMapRef.current.clear();
     };
@@ -252,6 +370,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       }
     });
 
+    academieBorderRef.current?.bringToFront();
+
     if (
       isInitialMountViewRef.current &&
       !hasActiveSearch &&
@@ -264,8 +384,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     isInitialMountViewRef.current = false;
 
     const visibleList = showSelectionOnlyOnMap
-      ? establishments.filter((e) => selectedIdsRef.current.includes(e.id))
-      : establishments;
+      ? mapEstablishments.filter((e) => selectedIdsRef.current.includes(e.id))
+      : mapEstablishments;
 
     if (hasActiveSearch || showSelectionOnlyOnMap) {
       if (visibleList.length === 1) {
@@ -305,7 +425,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       }
     }
   }, [
-    establishments,
+    mapEstablishments,
     selectedDepartment,
     homeCoords,
     radiusKm,
@@ -369,8 +489,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
     const selectionSet = new Set(selectedSelectionIds);
     const visibleList = showSelectionOnlyOnMap
-      ? establishments.filter((e) => selectionSet.has(e.id))
-      : establishments;
+      ? mapEstablishments.filter((e) => selectionSet.has(e.id))
+      : mapEstablishments;
 
     visibleList.forEach((est) => {
       const isSelected = est.id === selectedId;
@@ -400,7 +520,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     });
 
     prevSelectedIdRef.current = selectedId;
-  }, [establishments, selectedSelectionIds, showSelectionOnlyOnMap]);
+  }, [mapEstablishments, selectedSelectionIds, showSelectionOnlyOnMap]);
 
   // Update selected marker icon & pan in O(1) without rebuilding all markers
   useEffect(() => {
@@ -444,7 +564,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       <div className="absolute bottom-4 left-4 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg p-3 shadow-sm max-w-xs pointer-events-auto">
         <div className="text-xs font-semibold text-slate-900 mb-2">
           Légende de la carte (
-          <span className="font-mono tabular-nums">{establishments.length}</span>)
+          <span className="font-mono tabular-nums">{mapEstablishments.length}</span>)
         </div>
         <div className="space-y-1.5 text-xs text-slate-700">
           {(Object.keys(CATEGORY_COLORS) as EstablishmentCategory[]).map((key) => (
@@ -471,12 +591,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             <span>Privé (cerclé)</span>
           </div>
         </div>
-        <div className="mt-2 pt-2 border-t border-slate-200 flex items-center gap-2 text-[11px] text-slate-600">
-          <span
-            className="w-3.5 h-2.5 rounded-xs border-2 border-blue-700 bg-blue-500/10 inline-block shrink-0"
-            aria-hidden="true"
-          />
-          <span>Territoire : 02, 51, 60, 77, 80</span>
+        <div className="mt-2 pt-2 border-t border-slate-200 space-y-1.5 text-[11px] text-slate-600">
+          <div className="flex items-center gap-2">
+            <span
+              className="w-3.5 h-2.5 rounded-xs border-2 border-blue-700 bg-blue-500/10 inline-block shrink-0"
+              aria-hidden="true"
+            />
+            <span>Territoire : 02, 51, 60, 77, 80</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className="w-3.5 h-0.5 bg-red-600 inline-block shrink-0"
+              aria-hidden="true"
+            />
+            <span>Contour : Académie d'Amiens (02, 60, 80)</span>
+          </div>
         </div>
       </div>
     </div>

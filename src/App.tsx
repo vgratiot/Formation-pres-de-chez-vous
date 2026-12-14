@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -32,6 +32,11 @@ import {
   normalizeText,
   resolveLocalCommune,
 } from './utils/geo';
+import {
+  buildSearchVocabularyIndex,
+  getSpellingSuggestions,
+  hasExactQueryMatch,
+} from './utils/searchSuggestions';
 
 type ActiveTab = 'map' | 'envies' | 'selection' | 'sources';
 type MapLayoutMode = 'map' | 'list';
@@ -70,6 +75,9 @@ export default function App() {
   const [showSelectionOnlyOnMap, setShowSelectionOnlyOnMap] = useState(false);
   const [mapResetKey, setMapResetKey] = useState(0);
   const [visibleListCount, setVisibleListCount] = useState(60);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
 
   const handleSelectEstablishment = useCallback((est: Establishment) => {
     setSelectedEst(est);
@@ -127,6 +135,20 @@ export default function App() {
   useEffect(() => {
     setVisibleListCount(60);
   }, [filters, homeCoords]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(event.target as Node)
+      ) {
+        setSuggestionsDismissed(true);
+        setActiveSuggestionIdx(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     try {
@@ -442,6 +464,38 @@ export default function App() {
     filters.specialOption !== 'all' ||
     (filters.radiusKm !== null && homeCoords !== null);
 
+  const searchVocabularyIndex = useMemo(
+    () => buildSearchVocabularyIndex(establishments),
+    [establishments]
+  );
+
+  const queryHasExactMatch = useMemo(
+    () => hasExactQueryMatch(searchVocabularyIndex, filters.query),
+    [searchVocabularyIndex, filters.query]
+  );
+
+  const spellingSuggestions = useMemo(() => {
+    if (filters.query.trim().length < 2 || queryHasExactMatch) {
+      return [];
+    }
+    return getSpellingSuggestions(searchVocabularyIndex, filters.query, 6);
+  }, [searchVocabularyIndex, filters.query, queryHasExactMatch]);
+
+  const showSpellingSuggestions =
+    isNewSearchActive &&
+    !suggestionsDismissed &&
+    spellingSuggestions.length > 0;
+
+  const handleSelectSuggestion = (value: string) => {
+    setFilters((prev) => ({
+      ...prev,
+      query: value,
+      career: '',
+    }));
+    setSuggestionsDismissed(true);
+    setActiveSuggestionIdx(-1);
+  };
+
   return (
     <div
       className={`min-h-screen flex flex-col bg-slate-50 text-slate-900 ${
@@ -553,10 +607,10 @@ export default function App() {
       {activeTab === 'map' && (
         <main className="flex-1 flex flex-col min-h-0">
           {/* Barre de recherche rapide & envies */}
-          <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 space-y-2.5 shrink-0">
+          <div className="relative z-[500] bg-white border-b border-slate-200 px-4 sm:px-6 py-3 space-y-2.5 shrink-0">
             <div className="flex flex-col lg:flex-row lg:items-center gap-3">
               {isNewSearchActive && (
-                <div className="relative flex-1">
+                <div ref={searchBoxRef} className="relative flex-1">
                   <Search
                     className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
@@ -564,32 +618,124 @@ export default function App() {
                   <input
                     type="search"
                     value={filters.query}
-                    onChange={(e) =>
+                    onFocus={() => {
+                      if (spellingSuggestions.length > 0) {
+                        setSuggestionsDismissed(false);
+                      }
+                    }}
+                    onChange={(e) => {
                       setFilters((prev) => ({
                         ...prev,
                         query: e.target.value,
                         career: '',
-                      }))
-                    }
+                      }));
+                      setSuggestionsDismissed(false);
+                      setActiveSuggestionIdx(-1);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!showSpellingSuggestions) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((idx) =>
+                          idx < spellingSuggestions.length - 1 ? idx + 1 : 0
+                        );
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((idx) =>
+                          idx > 0 ? idx - 1 : spellingSuggestions.length - 1
+                        );
+                      } else if (e.key === 'Enter' && activeSuggestionIdx >= 0) {
+                        e.preventDefault();
+                        handleSelectSuggestion(
+                          spellingSuggestions[activeSuggestionIdx].value
+                        );
+                      } else if (e.key === 'Escape') {
+                        setSuggestionsDismissed(true);
+                        setActiveSuggestionIdx(-1);
+                      }
+                    }}
                     placeholder="Rechercher un lycée, un CFA, une commune, un métier (ex: cuisine, automobile, paysagiste) ou un diplôme..."
                     aria-label="Rechercher un établissement, une commune, un métier ou une formation"
+                    aria-autocomplete="list"
+                    aria-expanded={showSpellingSuggestions}
+                    aria-controls={
+                      showSpellingSuggestions ? 'search-spelling-suggestions' : undefined
+                    }
+                    aria-activedescendant={
+                      showSpellingSuggestions && activeSuggestionIdx >= 0
+                        ? `search-suggestion-${activeSuggestionIdx}`
+                        : undefined
+                    }
                     className="w-full pl-9 pr-8 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-600"
                   />
                   {filters.query && (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
                         setFilters((prev) => ({
                           ...prev,
                           query: '',
                           career: '',
-                        }))
-                      }
+                        }));
+                        setSuggestionsDismissed(false);
+                        setActiveSuggestionIdx(-1);
+                      }}
                       aria-label="Effacer la recherche"
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
+                  )}
+
+                  {showSpellingSuggestions && (
+                    <div
+                      id="search-spelling-suggestions"
+                      role="listbox"
+                      aria-label="Propositions de recherche"
+                      className="absolute left-0 right-0 top-full mt-1.5 z-[1100] bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden"
+                    >
+                      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                        Orthographe proche — sélectionnez une proposition :
+                      </div>
+                      <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                        {spellingSuggestions.map((item, idx) => {
+                          const isHighlighted = idx === activeSuggestionIdx;
+                          return (
+                            <button
+                              key={`${item.category}-${item.value}`}
+                              id={`search-suggestion-${idx}`}
+                              type="button"
+                              role="option"
+                              aria-selected={isHighlighted}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSelectSuggestion(item.value)}
+                              className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                                isHighlighted
+                                  ? 'bg-blue-50 text-blue-900'
+                                  : 'bg-white text-slate-800 hover:bg-blue-50/60'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <Search
+                                  className="w-3.5 h-3.5 text-blue-600 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span className="text-sm font-medium truncate">
+                                  {item.value}
+                                </span>
+                              </span>
+                              <span className="text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                                {item.category} ·{' '}
+                                <span className="font-mono tabular-nums">
+                                  {item.matchCount}
+                                </span>{' '}
+                                étab.
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
